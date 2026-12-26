@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": ".build-core",
+    "rootDir": "src",
+    "types": ["node"],
+    "noEmit": false
+  },
+  "include": [
+    "src/core/index.ts",
+    "src/domain/**/*.ts",
+    "src/engine/**/*.ts",
+    "src/persistence/**/*.ts",
+    "src/validation/**/*.ts",
+    "src/metrics/**/*.ts",
+    "src/scenarios/**/*.ts"
+  ]
+}

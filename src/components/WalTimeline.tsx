@@ -1,0 +1,59 @@
+import type { TxnForgeEngine } from '../core/index.ts'
+import { verifyWalChecksum } from '../core/index.ts'
+
+interface WalTimelineProps {
+  engine: TxnForgeEngine
+  typeFilter: string
+  txFilter: string
+  setTypeFilter: (v: string) => void
+  setTxFilter: (v: string) => void
+}
+
+const TYPES = ['TX_BEGIN', 'TX_WRITE', 'TX_DELETE', 'TX_COMMIT', 'TX_ABORT', 'VACUUM']
+
+export function WalTimeline(props: WalTimelineProps) {
+  const { engine, typeFilter, txFilter } = props
+  const txIds = new Set<string>()
+  for (const record of engine.wal) {
+    if (record.txId) txIds.add(record.txId)
+  }
+  const records = engine.wal
+    .filter((r) => (typeFilter === 'all' || r.type === typeFilter) && (txFilter === 'all' || r.txId === txFilter))
+    .slice(-300)
+
+  return (
+    <div className="panel wal-panel" data-testid="wal-timeline">
+      <div className="panel-title">
+        WAL Timeline
+        <span className="filters">
+          <select className="select" data-testid="wal-type-filter" value={typeFilter} onChange={(e) => props.setTypeFilter(e.target.value)} aria-label="filter WAL by type">
+            <option value="all">all types</option>
+            {TYPES.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+          <select className="select" data-testid="wal-tx-filter" value={txFilter} onChange={(e) => props.setTxFilter(e.target.value)} aria-label="filter WAL by transaction">
+            <option value="all">all tx</option>
+            {[...txIds].sort().map((id) => (
+              <option key={id} value={id}>{id}</option>
+            ))}
+          </select>
+        </span>
+      </div>
+      <div className="wal-list">
+        {records.length === 0 && <div className="empty">no records</div>}
+        {records.map((record) => (
+          <div key={record.sequence} className="wal-row" data-testid={`wal-row-${record.sequence}`}>
+            <span className="wal-seq">{record.sequence}</span>
+            <span className={`wal-type wal-type-${record.type}`} data-testid={`wal-type-${record.sequence}`}>{record.type}</span>
+            <span className="wal-tx">{record.txId ?? '-'}</span>
+            <span className={`wal-checksum ${verifyWalChecksum(record) ? 'status-committed' : 'status-aborted'}`}>
+              {verifyWalChecksum(record) ? 'checksum ok' : 'checksum bad'}
+            </span>
+            <span className="wal-payload muted">{JSON.stringify(record.payload).slice(0, 70)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
