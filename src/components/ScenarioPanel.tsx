@@ -1,3 +1,4 @@
+import { IsolationComparison } from './IsolationComparison.tsx'
 import type { ScenarioOutcome, ScenarioDefinition } from '../core/index.ts'
 
 interface ScenarioPanelProps {
@@ -24,6 +25,7 @@ export function ScenarioPanel(props: ScenarioPanelProps) {
           </button>
         ))}
       </div>
+      <IsolationComparison />
       <div className="scenario-result" data-testid="scenario-result">
         {outcome ? (
           <>

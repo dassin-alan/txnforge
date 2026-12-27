@@ -1,5 +1,7 @@
 # TxnForge
 
+[工程案例与设计取舍](docs/engineering.md) · [项目来源与贡献范围](PROVENANCE.md) · [持续集成记录](https://github.com/dassin-alan/txnforge/actions/workflows/ci.yml)
+
 [English](README.md) · [Architecture](ARCHITECTURE.md) · [Limits](EVIDENCE/known-limitations.md)
 
 在浏览器中并排观察事务版本、冲突与提交结果，比较快照隔离和可串行化校验。
@@ -16,6 +18,8 @@ npm run dev
 ~~~
 
 ## 控制台实验
+
+展开 **Write Skew Lab**，比较同一组读写在两种隔离级别下的结果。改变提交顺序并跳转到冲突步骤，再查看导出的 JSON。控制台里原有的事务保持不变。
 
 1. [快照隔离下，两个事务分别更新不同键，均可提交。](docs/write-skew-si.png)
 2. [改用可串行化校验，观察读冲突如何阻止写偏差。](docs/write-skew-serializable.png)
