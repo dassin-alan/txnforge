@@ -1,5 +1,7 @@
 # TxnForge
 
+**Can two valid writes leave nobody on call?** [Case study and design decisions](docs/engineering.md) · [Project origins](PROVENANCE.md) · [CI runs](https://github.com/dassin-alan/txnforge/actions/workflows/ci.yml)
+
 [简体中文](README.zh-CN.md) · [Architecture](ARCHITECTURE.md) · [Limits](EVIDENCE/known-limitations.md)
 
 Explore transaction isolation with a local MVCC key-value engine. Run the same two transactions under two isolation levels and inspect the commit decisions.
@@ -16,6 +18,8 @@ npm run dev
 ~~~
 
 ## Console experiments
+
+Expand **Write Skew Lab**, reverse the commit order and jump to the conflict. Inspect the JSON preview to see why both writes succeed under snapshot isolation. The experiment leaves your console transactions untouched.
 
 1. [Under snapshot isolation, both writers can commit changes to different keys.](docs/write-skew-si.png)
 2. [Switch to serializable validation. A read conflict prevents the write skew.](docs/write-skew-serializable.png)
