@@ -189,8 +189,9 @@ export function restoreEngine(
   let replayedRecords = 0
   let corruptAtSequence: number | null = null
   for (const record of tail) {
-    if (!verifyWalChecksum(record)) {
-      corruptAtSequence = record.sequence
+    const expected = baseWalSequence + replayedRecords + 1
+    if (record.sequence !== expected || !verifyWalChecksum(record)) {
+      corruptAtSequence = expected
       break
     }
     replayedRecords += 1

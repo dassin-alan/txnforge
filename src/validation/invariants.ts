@@ -35,7 +35,9 @@ export function checkEngineInvariants(engine: TxnForgeEngine): InvariantReport {
       if (tx && tx.status === 'committed' && tx.commitTs === version.commitTs) {
         continue
       }
-      if (engine.lastRecoverySource === 'snapshot') {
+      // Recovery deliberately discards the volatile transaction table. For
+      // full logs, the TX_COMMIT and exact key/value are still required below.
+      if (!tx && engine.lastRecoverySource !== 'fresh') {
         continue
       }
       issues.push(`key=${key}: version txId=${version.txId} not backed by a valid committed transaction`)

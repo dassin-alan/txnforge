@@ -2,7 +2,7 @@ import type { TxnForgeEngine } from '../engine/engine.ts'
 import type { TxnForgeFile } from '../validation/validator.ts'
 import { validateTxnForgeFile } from '../validation/validator.ts'
 import { checkEngineInvariants } from '../validation/invariants.ts'
-import { replayWal } from './replay.ts'
+import { checkpointsAgree, previewWal } from './replay.ts'
 import { deepClone, stableStringify } from '../domain/version.ts'
 import type { Transaction } from '../domain/transaction.ts'
 
@@ -30,10 +30,15 @@ export function importTxnForgeFile(input: unknown, commandId?: unknown): ImportR
   const file = validation.value
 
   const wal = deepClone(file.wal)
-  const walSequence = wal.length > 0 ? wal[wal.length - 1].sequence : 0
-  const truncated = wal.length > 0 && wal[0].sequence > 1
-
-  const replay = replayWal(wal)
+  const walSequence = wal.at(-1)?.sequence ?? file.snapshots.at(-1)?.walSequence ?? 0
+  const truncated = walSequence > wal.length
+  const replay = previewWal({ wal, walSequence, snapshots: file.snapshots }, wal.length)
+  if (!replay || replay.corruptAtSequence !== null) {
+    return { ok: false, errors: ['missing or inconsistent WAL recovery base'] }
+  }
+  if (!checkpointsAgree({ wal, walSequence, snapshots: file.snapshots, processedCommands: file.processedCommands })) {
+    return { ok: false, errors: ['checkpoint conflicts with retained WAL history'] }
+  }
   const errors: string[] = []
   if (replay.logicalClock !== file.logicalClock) {
     errors.push(`logicalClock ${file.logicalClock} is inconsistent with WAL replay (${replay.logicalClock})`)
@@ -41,25 +46,8 @@ export function importTxnForgeFile(input: unknown, commandId?: unknown): ImportR
   if (replay.nextTransactionId > file.nextTransactionId) {
     errors.push(`nextTransactionId ${file.nextTransactionId} is inconsistent with WAL replay (${replay.nextTransactionId})`)
   }
-  if (!truncated) {
-    if (stableStringify(replay.versionStore) !== stableStringify(file.versionStore)) {
-      errors.push('versionStore is inconsistent with full WAL replay')
-    }
-  } else {
-    for (const key of Object.keys(replay.versionStore)) {
-      const replayedVersions = replay.versionStore[key]
-      const fileVersions = file.versionStore[key]
-      if (!fileVersions) {
-        errors.push(`versionStore missing key ${key} present in WAL replay`)
-        continue
-      }
-      for (const replayed of replayedVersions) {
-        const match = fileVersions.find((v) => v.commitTs === replayed.commitTs && v.value === replayed.value && v.deleted === replayed.deleted)
-        if (!match) {
-          errors.push(`versionStore key=${key} commitTs=${replayed.commitTs} missing from file`)
-        }
-      }
-    }
+  if (stableStringify(replay.versionStore) !== stableStringify(file.versionStore)) {
+    errors.push('versionStore is inconsistent with full WAL replay')
   }
   if (errors.length > 0) return { ok: false, errors }
 
