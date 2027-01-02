@@ -2,7 +2,7 @@ import type { TxnForgeEngine } from '../engine/engine.ts'
 import type { TxnForgeFile } from '../validation/validator.ts'
 import { validateTxnForgeFile } from '../validation/validator.ts'
 import { checkEngineInvariants } from '../validation/invariants.ts'
-import { previewWal } from './replay.ts'
+import { checkpointsAgree, previewWal } from './replay.ts'
 import { deepClone, stableStringify } from '../domain/version.ts'
 import type { Transaction } from '../domain/transaction.ts'
 
@@ -35,6 +35,9 @@ export function importTxnForgeFile(input: unknown, commandId?: unknown): ImportR
   const replay = previewWal({ wal, walSequence, snapshots: file.snapshots }, wal.length)
   if (!replay || replay.corruptAtSequence !== null) {
     return { ok: false, errors: ['missing or inconsistent WAL recovery base'] }
+  }
+  if (!checkpointsAgree({ wal, walSequence, snapshots: file.snapshots })) {
+    return { ok: false, errors: ['checkpoint conflicts with retained WAL history'] }
   }
   const errors: string[] = []
   if (replay.logicalClock !== file.logicalClock) {

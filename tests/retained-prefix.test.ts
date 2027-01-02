@@ -92,3 +92,65 @@ it('accepts all writers without dependencies and validates a prior nonempty read
   ids.reverse().forEach((id, i) => commitOk(db, id, 'commit-' + i))
   expect(db.stats.committedCount).toBe(6)
 })
+
+it('rejects a valid later checkpoint taken from a different WAL branch', () => {
+  const left = recovered()
+  const right = structuredClone(left)
+  writeThenCommit(left, 'a', 'A', 'left')
+  writeThenCommit(right, 'a', 'B', 'right')
+  createEngineSnapshot(left, 'left-snap')
+  createEngineSnapshot(right, 'right-snap')
+  const file = exportTxnForgeFile(left)
+  expect(importTxnForgeFile(file).ok).toBe(true)
+  file.snapshots[file.snapshots.length - 1] = right.snapshots.at(-1)!
+  expect(importTxnForgeFile(file).ok).toBe(false)
+})
+
+it('can round trip a WAL-only recovery with both old and newly committed values', () => {
+  const db = makeEngine()
+  db.settings.autoCheckpoint = false
+  writeThenCommit(db, 'a', 'first', 'seed')
+  const crash = crashEngine(db, 'down')
+  if (!crash.ok) throw new Error(crash.error)
+  const resumed = restoreEngine(crash.data.durableState, 'up').engine
+  writeThenCommit(resumed, 'b', 'second', 'more')
+  const copy = importTxnForgeFile(exportTxnForgeFile(resumed))
+  if (!copy.ok) throw new Error(copy.errors.join(', '))
+  expect(copy.engine.versionStore).toEqual(resumed.versionStore)
+  const again = restoreEngine(copy.engine, 'again')
+  expect(again.engine.versionStore).toEqual(resumed.versionStore)
+})
+
+it('stops real recovery at the first missing record and excludes later commits', () => {
+  const db = recovered()
+  writeThenCommit(db, 'a', 'first', 'first')
+  writeThenCommit(db, 'b', 'second', 'second')
+  const gap = db.wal.splice(db.wal.findIndex(r => r.type === 'TX_COMMIT'), 1)[0]
+  const {result, engine} = restoreEngine(db, 'resume-gap')
+  if (!result.ok) throw new Error(result.error)
+  expect(result.data.corruptAtSequence).toBe(gap.sequence)
+  expect(engine.walSequence).toBe(gap.sequence - 1)
+  expect(engine.versionStore).toEqual(db.snapshots[0].versionStore)
+})
+
+it('rejects conflicting transaction metadata even after a WAL-only recovery', () => {
+  const db = makeEngine()
+  writeThenCommit(db, 'a', 'saved', 'seed')
+  const file = exportTxnForgeFile(db)
+  file.transactions[0].status = 'active'
+  file.transactions[0].commitTs = null
+  expect(importTxnForgeFile(file).ok).toBe(false)
+})
+
+it('accepts repeated checkpoints with pending writes across a WAL boundary', () => {
+  const db = recovered()
+  const id = begin(db)
+  set(db, id, 'k', 'v', 'pending')
+  createEngineSnapshot(db, 'one')
+  createEngineSnapshot(db, 'two')
+  commitOk(db, id, 'publish')
+  createEngineSnapshot(db, 'three')
+  const result = importTxnForgeFile(exportTxnForgeFile(db))
+  if (!result.ok) throw new Error(result.errors.join(', '))
+  expect(restoreEngine(result.engine, 'again').engine.versionStore).toEqual(db.versionStore)
+})

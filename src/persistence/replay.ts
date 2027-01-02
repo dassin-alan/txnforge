@@ -1,5 +1,5 @@
 import type { TxnForgeEngine } from '../engine/engine.ts'
-import { deepClone } from '../domain/version.ts'
+import { deepClone, stableStringify } from '../domain/version.ts'
 import { verifySnapshot } from '../domain/snapshot.ts'
 import type { EngineSnapshot } from '../domain/snapshot.ts'
 import type { VersionStore } from '../domain/version.ts'
@@ -55,6 +55,29 @@ export function previewWal(history: History, cut: number): ReplayOutcome | null 
   const prefix = history.wal.slice(0, cut)
   if (prefix.some((row, i) => row.sequence !== offset + i + 1)) return null
   return replayFrom(prefix, base)
+}
+
+// Check every recoverable checkpoint at its own cut. Work through disjoint
+// intervals so validation never rescans an ever-growing log for each snapshot.
+export function checkpointsAgree(history: History): boolean {
+  const offset = history.walSequence - history.wal.length
+  let previous = offset ? history.snapshots.find(s => s.walSequence === offset) : undefined
+  if (offset && !previous) return false
+  let start = 0
+  for (const checkpoint of history.snapshots) {
+    const end = checkpoint.walSequence - offset
+    if (end < 0) continue // Before the retained history, no independent replay exists.
+    if (end < start || end > history.wal.length) return false
+    const actual = replayFrom(history.wal.slice(start, end), previous)
+    if (actual.corruptAtSequence !== null ||
+        actual.logicalClock !== checkpoint.logicalClock ||
+        actual.nextTransactionId !== checkpoint.nextTransactionId ||
+        stableStringify(actual.versionStore) !== stableStringify(checkpoint.versionStore) ||
+        stableStringify(actual.stats) !== stableStringify(checkpoint.stats)) return false
+    previous = checkpoint
+    start = end
+  }
+  return true
 }
 
 function replayFrom(records: WalRecord[], base?: EngineSnapshot): ReplayOutcome {
