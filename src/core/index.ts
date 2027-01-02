@@ -10,7 +10,7 @@ export { validateSerializableReads } from '../engine/serializable.ts'
 
 export { appendWalRecord } from '../persistence/wal.ts'
 export { verifyWalChecksum } from '../domain/wal.ts'
-export { replayWal } from '../persistence/replay.ts'
+export { replayWal, previewWal } from '../persistence/replay.ts'
 
 export { createEngineSnapshot } from '../persistence/snapshot.ts'
 export { verifySnapshot } from '../domain/snapshot.ts'

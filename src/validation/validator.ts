@@ -233,7 +233,12 @@ export function validateTxnForgeFile(input: unknown): ValidationResult<TxnForgeF
     if (!Array.isArray(input.wal)) {
       errors.push('wal must be an array')
     } else {
-      let previousSequence = 0
+      // Recovery retains the records after its checkpoint. Only an exact
+      // predecessor may anchor the tail. All snapshots are verified below.
+      const first = input.wal[0]
+      const offset = isPlainObject(first) && isPositiveInteger(first.sequence) ? first.sequence - 1 : 0
+      let previousSequence = offset > 0 && Array.isArray(input.snapshots) &&
+        input.snapshots.some(s => isPlainObject(s) && s.walSequence === offset) ? offset : 0
       input.wal.forEach((record, index) => {
         const label = `wal[${index}]`
         if (!isPlainObject(record)) {

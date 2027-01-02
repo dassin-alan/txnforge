@@ -1,3 +1,7 @@
+import type { TxnForgeEngine } from '../engine/engine.ts'
+import { deepClone } from '../domain/version.ts'
+import { verifySnapshot } from '../domain/snapshot.ts'
+import type { EngineSnapshot } from '../domain/snapshot.ts'
 import type { VersionStore } from '../domain/version.ts'
 import type { WalRecord } from '../domain/wal.ts'
 import type {
@@ -33,11 +37,32 @@ function bumpTxIdCounter(txId: string | null, nextTransactionId: number): number
 }
 
 export function replayWal(records: WalRecord[]): ReplayOutcome {
-  const versionStore: VersionStore = {}
-  let logicalClock = 0
-  let nextTransactionId = 1
-  const processedCommands: Record<string, string> = {}
-  const stats = createEmptyStats()
+  return replayFrom(records)
+}
+
+// Only the snapshot preceding the first retained record may seed a preview.
+// A later checkpoint contains writes that are still in the future at earlier cuts.
+type History = Pick<TxnForgeEngine, 'walSequence' | 'wal' | 'snapshots'>
+
+export function previewWal(history: History, cut: number): ReplayOutcome | null {
+  if (!Number.isSafeInteger(cut) || cut < 0 || cut > history.wal.length) return null
+  const offset = history.walSequence - history.wal.length
+  if (!Number.isSafeInteger(offset) || offset < 0) return null
+  const base = offset === 0 ? undefined : [...history.snapshots].reverse().find(
+    s => s.walSequence === offset && verifySnapshot(s),
+  )
+  if (offset && !base) return null
+  const prefix = history.wal.slice(0, cut)
+  if (prefix.some((row, i) => row.sequence !== offset + i + 1)) return null
+  return replayFrom(prefix, base)
+}
+
+function replayFrom(records: WalRecord[], base?: EngineSnapshot): ReplayOutcome {
+  const versionStore: VersionStore = base ? deepClone(base.versionStore) : {}
+  let logicalClock = base?.logicalClock ?? 0
+  let nextTransactionId = base?.nextTransactionId ?? 1
+  const processedCommands: Record<string, string> = base ? deepClone(base.processedCommands) : {}
+  const stats = base ? { ...base.stats } : createEmptyStats()
   const txIsolation = new Map<string, IsolationLevel>()
   let appliedCommits = 0
   let appliedAborts = 0

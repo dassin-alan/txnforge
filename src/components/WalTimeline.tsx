@@ -1,6 +1,6 @@
 import type { TxnForgeEngine } from '../core/index.ts'
 import { useState } from 'react'
-import { replayWal, verifyWalChecksum } from '../core/index.ts'
+import { previewWal, verifyWalChecksum } from '../core/index.ts'
 
 interface WalTimelineProps {
   engine: TxnForgeEngine
@@ -15,7 +15,9 @@ const TYPES = ['TX_BEGIN', 'TX_WRITE', 'TX_DELETE', 'TX_COMMIT', 'TX_ABORT', 'VA
 export function WalTimeline(props: WalTimelineProps) {
   const { engine, typeFilter, txFilter } = props
   const [position, seek] = useState<number | null>(null)
+  const [expanded, setExpanded] = useState(false)
   const end = engine.wal.length
+  const offset = engine.walSequence - end
   const cut = Math.min(position ?? end, end)
   const txIds = new Set<string>()
   for (const record of engine.wal) {
@@ -44,16 +46,16 @@ export function WalTimeline(props: WalTimelineProps) {
           </select>
         </span>
       </div>
-      <details>
-        <summary>Simulate a crash after record {cut} of {end}</summary>
-        <label>Durable prefix
+      <details onToggle={e => setExpanded(e.currentTarget.open)}>
+        <summary>Simulate a crash at sequence {offset + cut} of {engine.walSequence}</summary>
+        <label>Retained records after sequence {offset}
           <input type="range" min={0} max={end} value={cut}
             onChange={(e) => seek(Number(e.target.value))} />
         </label>
         <button className="btn" onClick={() => seek(Math.max(0, cut - 1))}>Previous</button>
         <button className="btn" onClick={() => seek(Math.min(end, cut + 1))}>Next</button>
         <button className="btn" onClick={() => seek(null)}>Follow tail</button>
-        <RecoveryPreview engine={engine} cut={cut} />
+        {expanded && <RecoveryPreview engine={engine} cut={cut} />}
       </details>
       <div className="wal-list">
         {records.length === 0 && <div className="empty">no records</div>}
@@ -74,10 +76,11 @@ export function WalTimeline(props: WalTimelineProps) {
 }
 
 function RecoveryPreview({ engine, cut }: { engine: TxnForgeEngine; cut: number }) {
-  const state = replayWal(engine.wal.slice(0, cut))
+  const state = previewWal(engine, cut)
+  if (!state) return <p role="alert">Cannot reconstruct this prefix. Check the recovery snapshot and log sequence.</p>
   return (
     <div aria-live="polite">
-      <p>Full WAL prefix · {state.verifiedRecords} verified · {state.appliedCommits} committed · {state.appliedAborts} aborted</p>
+      <p>{state.verifiedRecords} retained records verified · {state.stats.committedCount} committed · {state.stats.abortedCount} aborted</p>
       {state.corruptAtSequence !== null && <strong>Stopped at corrupt record {state.corruptAtSequence}</strong>}
       <ol style={{ maxHeight: 160, overflow: 'auto' }}>
         {Object.entries(state.versionStore).map(([key, versions]) =>
