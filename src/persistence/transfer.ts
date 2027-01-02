@@ -36,7 +36,7 @@ export function importTxnForgeFile(input: unknown, commandId?: unknown): ImportR
   if (!replay || replay.corruptAtSequence !== null) {
     return { ok: false, errors: ['missing or inconsistent WAL recovery base'] }
   }
-  if (!checkpointsAgree({ wal, walSequence, snapshots: file.snapshots })) {
+  if (!checkpointsAgree({ wal, walSequence, snapshots: file.snapshots, processedCommands: file.processedCommands })) {
     return { ok: false, errors: ['checkpoint conflicts with retained WAL history'] }
   }
   const errors: string[] = []

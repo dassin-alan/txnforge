@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {makeEngine, read, writeThenCommit, begin, set, commitOk} from './helpers.ts'
+import {makeEngine, read, writeThenCommit, begin, set, commit, commitOk} from './helpers.ts'
 import {
   createEngineSnapshot, crashEngine, restoreEngine, previewWal,
   exportTxnForgeFile, importTxnForgeFile, abortTransaction,
@@ -104,6 +104,43 @@ it('rejects a valid later checkpoint taken from a different WAL branch', () => {
   expect(importTxnForgeFile(file).ok).toBe(true)
   file.snapshots[file.snapshots.length - 1] = right.snapshots.at(-1)!
   expect(importTxnForgeFile(file).ok).toBe(false)
+})
+
+it('keeps commit retries stable when two branches wrote identical versions', () => {
+  const db = recovered()
+  const id = begin(db)
+  set(db, id, 'a', 'same', 'write')
+  const other = structuredClone(db)
+  const receipt = commit(db, id, 'original-commit')
+  expect(receipt.ok).toBe(true)
+  expect(commit(other, id, 'different-commit')).toEqual(receipt)
+  createEngineSnapshot(db, 'checkpoint-A')
+  createEngineSnapshot(other, 'checkpoint-B')
+  expect(other.versionStore).toEqual(db.versionStore)
+  const file = exportTxnForgeFile(db)
+  const valid = importTxnForgeFile(file)
+  if (!valid.ok) throw new Error(valid.errors.join(', '))
+  const restored = restoreEngine(valid.engine, 'resume-again').engine
+  expect(commit(restored, id, 'original-commit')).toEqual(receipt)
+  expect(restored.wal).toEqual([])
+  file.snapshots[file.snapshots.length - 1] = other.snapshots.at(-1)!
+  expect(commit(restoreEngine(file, 'probe').engine, id, 'original-commit'))
+    .toEqual({ok:false, error:'TX_NOT_FOUND'})
+  expect(importTxnForgeFile(file).ok).toBe(false)
+})
+
+it('rejects missing or replaced WAL receipts on import, without requiring a snapshot', () => {
+  const db = makeEngine()
+  writeThenCommit(db, 'a', 'first', 'seed')
+  const id = begin(db)
+  expect(abortTransaction(db, id, 'abort').ok).toBe(true)
+  const file = exportTxnForgeFile(db)
+  expect(importTxnForgeFile(file).ok).toBe(true)
+  delete file.processedCommands['seed-c']
+  expect(importTxnForgeFile(file).ok).toBe(false)
+  const replaced = exportTxnForgeFile(db)
+  replaced.processedCommands.abort = replaced.processedCommands['seed-c']
+  expect(importTxnForgeFile(replaced).ok).toBe(false)
 })
 
 it('can round trip a WAL-only recovery with both old and newly committed values', () => {

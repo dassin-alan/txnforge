@@ -57,9 +57,16 @@ export function previewWal(history: History, cut: number): ReplayOutcome | null 
   return replayFrom(prefix, base)
 }
 
+// A WAL only records the results of commit, abort and vacuum. A live cache
+// can also contain begin, write and administrative commands. Empty IDs are
+// deliberately uncached by the engine.
+function preservesReceipts(expected: Record<string, string>, cache: Record<string, string>): boolean {
+  return Object.entries(expected).every(([id, receipt]) => !id || cache[id] === receipt)
+}
+
 // Check every recoverable checkpoint at its own cut. Work through disjoint
 // intervals so validation never rescans an ever-growing log for each snapshot.
-export function checkpointsAgree(history: History): boolean {
+export function checkpointsAgree(history: History & Pick<TxnForgeEngine, 'processedCommands'>): boolean {
   const offset = history.walSequence - history.wal.length
   let previous = offset ? history.snapshots.find(s => s.walSequence === offset) : undefined
   if (offset && !previous) return false
@@ -72,12 +79,14 @@ export function checkpointsAgree(history: History): boolean {
     if (actual.corruptAtSequence !== null ||
         actual.logicalClock !== checkpoint.logicalClock ||
         actual.nextTransactionId !== checkpoint.nextTransactionId ||
+        !preservesReceipts(actual.processedCommands, checkpoint.processedCommands) ||
         stableStringify(actual.versionStore) !== stableStringify(checkpoint.versionStore) ||
         stableStringify(actual.stats) !== stableStringify(checkpoint.stats)) return false
     previous = checkpoint
     start = end
   }
-  return true
+  const tail = replayFrom(history.wal.slice(start), previous)
+  return tail.corruptAtSequence === null && preservesReceipts(tail.processedCommands, history.processedCommands)
 }
 
 function replayFrom(records: WalRecord[], base?: EngineSnapshot): ReplayOutcome {
