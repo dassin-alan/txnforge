@@ -1,5 +1,6 @@
 import type { TxnForgeEngine } from '../core/index.ts'
-import { verifyWalChecksum } from '../core/index.ts'
+import { useState } from 'react'
+import { replayWal, verifyWalChecksum } from '../core/index.ts'
 
 interface WalTimelineProps {
   engine: TxnForgeEngine
@@ -13,6 +14,9 @@ const TYPES = ['TX_BEGIN', 'TX_WRITE', 'TX_DELETE', 'TX_COMMIT', 'TX_ABORT', 'VA
 
 export function WalTimeline(props: WalTimelineProps) {
   const { engine, typeFilter, txFilter } = props
+  const [position, seek] = useState<number | null>(null)
+  const end = engine.wal.length
+  const cut = Math.min(position ?? end, end)
   const txIds = new Set<string>()
   for (const record of engine.wal) {
     if (record.txId) txIds.add(record.txId)
@@ -40,6 +44,17 @@ export function WalTimeline(props: WalTimelineProps) {
           </select>
         </span>
       </div>
+      <details>
+        <summary>Simulate a crash after record {cut} of {end}</summary>
+        <label>Durable prefix
+          <input type="range" min={0} max={end} value={cut}
+            onChange={(e) => seek(Number(e.target.value))} />
+        </label>
+        <button className="btn" onClick={() => seek(Math.max(0, cut - 1))}>Previous</button>
+        <button className="btn" onClick={() => seek(Math.min(end, cut + 1))}>Next</button>
+        <button className="btn" onClick={() => seek(null)}>Follow tail</button>
+        <RecoveryPreview engine={engine} cut={cut} />
+      </details>
       <div className="wal-list">
         {records.length === 0 && <div className="empty">no records</div>}
         {records.map((record) => (
@@ -54,6 +69,23 @@ export function WalTimeline(props: WalTimelineProps) {
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+function RecoveryPreview({ engine, cut }: { engine: TxnForgeEngine; cut: number }) {
+  const state = replayWal(engine.wal.slice(0, cut))
+  return (
+    <div aria-live="polite">
+      <p>Full WAL prefix · {state.verifiedRecords} verified · {state.appliedCommits} committed · {state.appliedAborts} aborted</p>
+      {state.corruptAtSequence !== null && <strong>Stopped at corrupt record {state.corruptAtSequence}</strong>}
+      <ol style={{ maxHeight: 160, overflow: 'auto' }}>
+        {Object.entries(state.versionStore).map(([key, versions]) =>
+          <li key={key}>{key} · {versions.map(v =>
+            v.txId + ' @' + v.commitTs + ' ' + (v.deleted ? 'deleted' : JSON.stringify(v.value))
+          ).join(' → ')}</li>
+        )}
+      </ol>
     </div>
   )
 }
